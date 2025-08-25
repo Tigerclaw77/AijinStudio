@@ -1,0 +1,20 @@
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.env
+
+# App caches/exports
+proxy/.cache/
+exports/
+*.zip
+
+# BIG local-only assets
+ComfyUI/           # <-- the 60+ GB folder, entirely ignored
+
+# Node-ish (if you add tooling later)
+node_modules/

@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>AijinStudio — Curate (Grouped)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      .btn { @apply px-3 py-2 rounded-xl text-sm font-medium border border-white/10 hover:bg-white/10 transition; }
+      .btn-primary { @apply bg-white/15; }
+      .icon { width: 18px; height: 18px; }
+      .card { @apply rounded-xl border border-white/10 bg-slate-800/40 hover:bg-slate-800/60 transition relative overflow-hidden; }
+      .thumb { width: 100%; height: 100%; object-fit: contain; background: rgba(2,6,23,0.6); display: block; }
+      .ring-sel { @apply ring-2 ring-sky-400; }
+      .corner { @apply absolute bg-black/60 hover:bg-black/80 rounded-md p-1; }
+      .corner.trash { right: 8px; top: 8px; }
+      .corner.folder { right: 40px; top: 8px; }
+      .corner.checkbox { left: 8px; top: 8px; }
+      .group-wrap { @apply border-t border-white/10 pt-4 mt-6; }
+      .group-head { @apply flex items-center gap-2 mb-3; }
+      .grid-auto { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; }
+      .modal { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+      .modal.show { display: flex; }
+    </style>
+  </head>
+  <body class="bg-slate-900 text-slate-100 min-h-[100dvh]">
+    <header class="max-w-7xl mx-auto px-4 py-6 flex items-center gap-3">
+      <h1 class="text-2xl font-semibold">AijinStudio — Output Curation</h1>
+      <span id="status" role="status" aria-live="polite" class="text-sm text-slate-400 ml-2">Ready.</span>
+
+      <div class="ml-auto flex flex-wrap items-center gap-2">
+        <button class="btn" data-ar="">All</button>
+        <button class="btn" data-ar="portrait">Portrait</button>
+        <button class="btn" data-ar="square">Square</button>
+        <button class="btn" data-ar="landscape">Landscape</button>
+
+        <label for="ratioInput" class="sr-only">Aspect ratio filter</label>
+        <input id="ratioInput" name="ratio"
+               class="bg-slate-800 border border-white/10 rounded-lg px-3 py-2 text-sm w-36"
+               placeholder="9:16 or 1.25" aria-label="Aspect ratio filter" />
+        <button id="ratioBtn" class="btn">Filter</button>
+        <button id="refreshBtn" class="btn">Refresh</button>
+
+        <label for="scope" class="sr-only">Scope</label>
+        <select id="scope" name="scope"
+                class="bg-slate-800 border border-white/10 rounded-lg px-2 py-2 text-sm" aria-label="Scope">
+          <option value="active" selected>Active</option>
+          <option value="approved">Approved</option>
+          <option value="trash">Trash</option>
+          <option value="collection">Collection…</option>
+        </select>
+
+        <label for="collectionPicker" class="sr-only">Collection</label>
+        <select id="collectionPicker" name="collection"
+                class="bg-slate-800 border border-white/10 rounded-lg px-2 py-2 text-sm" aria-label="Collection" disabled></select>
+        <button id="newCollectionBtn" class="btn">+ New collection</button>
+      </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 pb-24">
+      <div class="flex flex-wrap items-center gap-2 mb-3">
+        <button id="selectAllBtn" class="btn">Select all</button>
+        <button id="clearAllBtn" class="btn">Clear</button>
+
+        <button id="approveBtn" class="btn btn-primary">Approve selected</button>
+        <button id="toCollectionBtn" class="btn">Send selected → Collection</button>
+        <button id="startForkBtn" class="btn">Start a fork…</button>
+        <button id="toActiveBtn" class="btn">Send selected → Active</button>
+        <button id="dupToActiveBtn" class="btn">Duplicate selected → Active</button>
+
+        <button id="trashBtn" class="btn flex items-center gap-1" aria-label="Trash selected">
+          <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 3h6l1 2h5v2H3V5h5l1-2Zm1 6h2v9h-2V9Zm4 0h2v9h-2V9ZM7 9h2v9H7V9Z"/></svg>
+          Trash selected
+        </button>
+
+        <span id="selCount" class="text-sm text-slate-400 ml-2">0 selected</span>
+      </div>
+
+      <!-- Ops: Export & Purge -->
+      <div class="flex flex-wrap items-center gap-2 mb-6">
+        <label class="flex items-center gap-2 text-sm">
+          <input type="checkbox" id="clearAfterExport" class="accent-slate-200" />
+          Clear after export
+        </label>
+        <button id="exportApprovedBtn" class="btn">Export Approved (ZIP)</button>
+        <button id="exportCollectionBtn" class="btn">Export Current Collection (ZIP)</button>
+        <button id="emptyTrashBtn" class="btn">Empty Trash…</button>
+        <span id="opsMsg" class="text-sm text-slate-400"></span>
+      </div>
+
+      <section id="groups"></section>
+    </main>
+
+    <!-- Lightbox modal -->
+    <div id="lightbox" class="modal" aria-modal="true" role="dialog" aria-label="Image viewer">
+      <div class="bg-slate-900/95 border border-white/10 rounded-2xl p-3 max-w-[95vw] max-h-[92vh] relative">
+        <button id="closeLb" class="btn absolute right-3 top-3" aria-label="Close">✕</button>
+        <img id="lbImg" class="block max-w-[90vw] max-h-[80vh] rounded-lg" alt="" />
+        <div class="mt-3 flex items-center gap-2 text-xs text-slate-300">
+          <span id="lbMeta"></span>
+          <span class="ml-auto"></span>
+          <button id="lbApprove" class="btn">Approve</button>
+          <button id="lbToCollection" class="btn">To Collection</button>
+          <button id="lbTrash" class="btn">Trash</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const API = location.origin.replace(/\/$/, "");
+      const groupsEl = document.getElementById("groups");
+      const statusEl = document.getElementById("status");
+      const selCount = document.getElementById("selCount");
+      const opsMsg = document.getElementById("opsMsg");
+
+      const tabs = [...document.querySelectorAll("button.btn[data-ar]")];
+      const ratioInput = document.getElementById("ratioInput");
+      const ratioBtn = document.getElementById("ratioBtn");
+      const refreshBtn = document.getElementById("refreshBtn");
+      const approveBtn = document.getElementById("approveBtn");
+      const toCollectionBtn = document.getElementById("toCollectionBtn");
+      const startForkBtn = document.getElementById("startForkBtn");
+      const toActiveBtn = document.getElementById("toActiveBtn");
+      const dupToActiveBtn = document.getElementById("dupToActiveBtn");
+      const trashBtn = document.getElementById("trashBtn");
+      const selectAllBtn = document.getElementById("selectAllBtn");
+      const clearAllBtn = document.getElementById("clearAllBtn");
+
+      const scopeSel = document.getElementById("scope");
+      const collectionPicker = document.getElementById("collectionPicker");
+      const newCollectionBtn = document.getElementById("newCollectionBtn");
+
+      // Ops buttons
+      const clearAfterExport = document.getElementById("clearAfterExport");
+      const exportApprovedBtn = document.getElementById("exportApprovedBtn");
+      const exportCollectionBtn = document.getElementById("exportCollectionBtn");
+      const emptyTrashBtn = document.getElementById("emptyTrashBtn");
+
+      // Lightbox refs
+      const lb = document.getElementById("lightbox");
+      const lbImg = document.getElementById("lbImg");
+      const lbMeta = document.getElementById("lbMeta");
+      const lbApprove = document.getElementById("lbApprove");
+      const lbToCollection = document.getElementById("lbToCollection");
+      const lbTrash = document.getElementById("lbTrash");
+
+      let state = {
+        ar: "",
+        limit: 600,
+        items: [],
+        selected: new Set(),
+        scope: "active",
+        collection: "",
+        lightboxPath: null
+      };
+
+      // ---------- Utils ----------
+      function updateSelCount(){ selCount.textContent = `${state.selected.size} selected`; }
+      function setOpsMsg(html){ opsMsg.innerHTML = html; }
+
+      async function api(path, opts = {}) {
+        try {
+          const res = await fetch(`${API}${path}`, opts);
+          const data = await res.json().catch(() => ({}));
+          return { ok: res.ok, data };
+        } catch (e) {
+          return { ok: false, data: { detail: e?.message || "network error" } };
+        }
+      }
+
+      async function refreshCollections(){
+        const { ok, data } = await api("/collections");
+        if (!ok) return;
+        collectionPicker.innerHTML = (data.collections || [])
+          .map(c => `<option value="${c.name}">${c.name} (${c.count})</option>`).join("");
+        if ((data.collections || []).length && !state.collection) {
+          state.collection = data.collections[0].name;
+          collectionPicker.value = state.collection;
+        }
+      }
+
+      async function ensureCollection(name){
+        const res = await api("/collections", {
+          method:'POST',
+          headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ name })
+        });
+        await refreshCollections();
+        const created = res?.data?.created;
+        return created || name;
+      }
+
+      async function jumpToCollection(name){
+        if (![...collectionPicker.options].some(o => o.value === name)) {
+          await refreshCollections();
+        }
+        state.scope = "collection";         scopeSel.value = "collection";
+        collectionPicker.disabled = false;  exportCollectionBtn.disabled = false;
+        state.collection = name;            collectionPicker.value = name;
+        await fetchAndRender();
+      }
+
+      async function jumpToActive(){
+        state.scope = "active";             scopeSel.value = "active";
+        collectionPicker.disabled = true;   exportCollectionBtn.disabled = true;
+        await fetchAndRender();
+      }
+
+      // optional: write fork metadata for promo/limits
+      async function stampForkMeta(name, parentName, selectedCount){
+        const meta = {
+          kind: "fork",
+          parent: parentName || null,
+          created_at: new Date().toISOString(),
+          selected_count: selectedCount,
+          promo: { type: "fork_credit", amount_cents: 300, expires_days: 7, redeemed: false }
+        };
+        await api("/collections/meta", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, meta })
+        });
+      }
+
+      // ---------- Filters / Toolbar ----------
+      tabs.forEach(b=>{
+        b.addEventListener("click", ()=>{
+          tabs.forEach(x=>x.classList.remove("btn-primary"));
+          b.classList.add("btn-primary");
+          state.ar = b.dataset.ar || "";
+          ratioInput.value = "";
+          fetchAndRender();
+        });
+      });
+      ratioBtn.addEventListener("click", ()=>{
+        const v = ratioInput.value.trim();
+        if (!v) return;
+        tabs.forEach(x=>x.classList.remove("btn-primary"));
+        state.ar = v;
+        fetchAndRender();
+      });
+      ratioInput.addEventListener("keydown", (e)=>{ if (e.key === "Enter") ratioBtn.click(); });
+      refreshBtn.addEventListener("click", fetchAndRender);
+
+      scopeSel.addEventListener("change", async ()=>{
+        state.scope = scopeSel.value;
+        collectionPicker.disabled = state.scope !== "collection";
+        exportCollectionBtn.disabled = state.scope !== "collection";
+        if (state.scope === "collection") await refreshCollections();
+        fetchAndRender();
+      });
+      collectionPicker.addEventListener("change", ()=>{
+        state.collection = collectionPicker.value || "";
+        fetchAndRender();
+      });
+      newCollectionBtn.addEventListener("click", async ()=>{
+        const name = prompt("New collection name:");
+        if (!name) return;
+        const sanitized = await ensureCollection(name);
+        setOpsMsg(`Created collection <b>${sanitized}</b>.`);
+      });
+
+      // ---------- Data load ----------
+      async function fetchAndRender(){
+        statusEl.textContent = "Loading…";
+        const qs = new URLSearchParams({ limit: state.limit, scope: state.scope });
+        if (state.ar) qs.set("ar", state.ar);
+        if (state.scope === "collection" && state.collection) qs.set("collection", state.collection);
+
+        const { ok, data } = await api(`/images?${qs}`);
+        if (!ok) { statusEl.textContent = "Error loading images"; return; }
+
+        state.items = data.items || [];
+        state.selected.clear();
+        updateSelCount();
+        renderGroups();
+        const scopeLabel = state.scope === "collection" && state.collection ? `Collection • ${state.collection}` : state.scope;
+        statusEl.textContent = `Loaded ${state.items.length} (${scopeLabel})`;
+        setOpsMsg("");
+      }
+
+      // ---------- Render ----------
+      function groupByRatio(items){
+        const map = new Map();
+        for (const it of items) {
+          const key = it.ar_label || (it.width >= it.height ? `${it.width}:${it.height}` : `${it.height}:${it.width}`);
+          if (!map.has(key)) map.set(key, []);
+          map.get(key).push(it);
+        }
+        const toNum = (lab)=>{ const [a,b]=lab.split(":").map(Number); return a/b; };
+        return [...map.entries()].sort((a,b)=> toNum(a[0]) - toNum(b[0]));
+      }
+
+      function renderGroups(){
+        if (!state.items.length){
+          groupsEl.innerHTML = `<div class="text-slate-400 text-sm">No images found.</div>`;
+          return;
+        }
+        const groups = groupByRatio(state.items);
+        groupsEl.innerHTML = groups.map(([label, arr])=>`
+          <div class="group-wrap" data-group="${label}">
+            <div class="group-head">
+              <div class="text-slate-200 font-medium">${label} <span class="text-slate-400 text-sm">(${arr.length})</span></div>
+              <button class="btn" data-gsel="${label}">Select group</button>
+              <button class="btn" data-gclr="${label}">Clear</button>
+              <button class="btn" data-gtrash="${label}">Trash group</button>
+              <button class="btn" data-gtocol="${label}">Group → Collection</button>
+            </div>
+            <div class="grid-auto" data-grid="${label}">
+              ${arr.map(it=>{
+                const ar = `${it.width} / ${it.height}`;
+                const t = `${API}${it.thumb}`, f = `${API}${it.url}`;
+                const meta = `${it.ar_label} • ${it.width}×${it.height}`;
+                const isSel = state.selected.has(it.path);
+                return `
+                  <figure class="card${isSel ? " ring-sel" : ""}" style="aspect-ratio:${ar}" data-path="${it.path}">
+                    <img src="${t}" class="thumb" alt="${meta}" data-full="${f}" data-path="${it.path}" data-meta="${meta}">
+                    <label class="corner checkbox">
+                      <input type="checkbox" data-path="${it.path}" class="accent-slate-200" ${isSel ? "checked" : ""} aria-label="Select image">
+                    </label>
+                    <button title="Send to collection" aria-label="Send to collection" data-to-col="${it.path}" class="corner folder">📁</button>
+                    <button title="Trash" aria-label="Trash image" data-trash="${it.path}" class="corner trash">
+                      <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 3h6l1 2h5v2H3V5h5l1-2Zm1 6h2v9h-2V9Zm4 0h2v9h-2V9ZM7 9h2v9H7V9Z"/></svg>
+                    </button>
+                  </figure>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        `).join("");
+
+        // per-card interactions
+        groupsEl.querySelectorAll("figure.card").forEach(card=>{
+          const img = card.querySelector("img.thumb");
+          const chk = card.querySelector("input[type=checkbox]");
+          const path = card.dataset.path;
+
+          img.addEventListener("click", ()=> openLightbox(img.dataset.full, path, img.dataset.meta));
+          card.addEventListener("click", (e)=>{
+            if (e.target.closest("[data-trash]") || e.target.closest("[data-to-col]") || e.target.tagName === "INPUT" || e.target.tagName === "A") return;
+            chk.checked = !chk.checked;
+            chk.dispatchEvent(new Event("change"));
+          });
+          chk.addEventListener("change", ()=>{
+            if (state.selected.has(path)) { state.selected.delete(path); card.classList.remove("ring-sel"); }
+            else { state.selected.add(path); card.classList.add("ring-sel"); }
+            updateSelCount();
+          });
+        });
+
+        // per-image trash
+        groupsEl.querySelectorAll("[data-trash]").forEach(btn=>{
+          btn.addEventListener("click", async (e)=>{
+            e.stopPropagation();
+            const path = btn.getAttribute("data-trash");
+            optimisticRemove([path]);
+            await move([path], "trash");
+          });
+        });
+
+        // per-image → collection (with auto-jump)
+        groupsEl.querySelectorAll("[data-to-col]").forEach(btn=>{
+          btn.addEventListener("click", async (e)=>{
+            e.stopPropagation();
+            const path = btn.getAttribute("data-to-col");
+            let name = (state.scope === "collection" && state.collection) ? state.collection : prompt("Collection name:");
+            if (!name) return;
+            name = await ensureCollection(name);
+            optimisticRemove([path]);
+            await move([path], "collection", name);
+            await jumpToCollection(name);
+          });
+        });
+
+        // group actions
+        groupsEl.querySelectorAll("[data-gsel]").forEach(b=>{
+          b.addEventListener("click", ()=>{
+            const label = b.getAttribute("data-gsel");
+            const cards = groupsEl.querySelectorAll(`[data-grid="${label}"] figure.card`);
+            cards.forEach(card=>{
+              const path = card.dataset.path;
+              if (!state.selected.has(path)) {
+                state.selected.add(path);
+                card.classList.add("ring-sel");
+                card.querySelector("input[type=checkbox]").checked = true;
+              }
+            });
+            updateSelCount();
+          });
+        });
+        groupsEl.querySelectorAll("[data-gclr]").forEach(b=>{
+          b.addEventListener("click", ()=>{
+            const label = b.getAttribute("data-gclr");
+            const cards = groupsEl.querySelectorAll(`[data-grid="${label}"] figure.card`);
+            cards.forEach(card=>{
+              const path = card.dataset.path;
+              state.selected.delete(path);
+              card.classList.remove("ring-sel");
+              card.querySelector("input[type=checkbox]").checked = false;
+            });
+            updateSelCount();
+          });
+        });
+        groupsEl.querySelectorAll("[data-gtrash]").forEach(b=>{
+          b.addEventListener("click", async ()=>{
+            const label = b.getAttribute("data-gtrash");
+            const paths = [...groupsEl.querySelectorAll(`[data-grid="${label}"] figure.card`)].map(c=>c.dataset.path);
+            optimisticRemove(paths);
+            await move(paths, "trash");
+          });
+        });
+        groupsEl.querySelectorAll("[data-gtocol]").forEach(b=>{
+          b.addEventListener("click", async ()=>{
+            const label = b.getAttribute("data-gtocol");
+            const paths = [...groupsEl.querySelectorAll(`[data-grid="${label}"] figure.card`)].map(c=>c.dataset.path);
+            let name = (state.scope === "collection" && state.collection) ? state.collection : prompt("Collection name:");
+            if (!name) return;
+            name = await ensureCollection(name);
+            optimisticRemove(paths);
+            await move(paths, "collection", name);
+            await jumpToCollection(name);
+          });
+        });
+      }
+
+      // ---------- Global selection ----------
+      selectAllBtn.addEventListener("click", ()=>{
+        state.items.forEach(it => state.selected.add(it.path));
+        document.querySelectorAll("figure.card").forEach(el => el.classList.add("ring-sel"));
+        document.querySelectorAll("input[type=checkbox]").forEach(chk => chk.checked = true);
+        updateSelCount();
+      });
+      clearAllBtn.addEventListener("click", ()=>{
+        state.selected.clear();
+        document.querySelectorAll("figure.card").forEach(el => el.classList.remove("ring-sel"));
+        document.querySelectorAll("input[type=checkbox]").forEach(chk => chk.checked = false);
+        updateSelCount();
+      });
+
+      // ---------- State mutation / IO ----------
+      function optimisticRemove(paths){
+        const set = new Set(paths);
+        state.items = state.items.filter(it => !set.has(it.path));
+        state.selected.forEach(p => { if (set.has(p)) state.selected.delete(p); });
+        renderGroups();
+        updateSelCount();
+      }
+
+      async function moveSelected(target, collectionName){
+        if (state.selected.size === 0) return;
+        const paths = [...state.selected];
+        optimisticRemove(paths);
+        await move(paths, target, collectionName);
+      }
+
+      async function move(paths, target, collectionName){
+        await api("/move", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ paths, target, collection_name: collectionName || null })
+        });
+      }
+
+      // copy (no optimistic removal)
+      async function copy(paths, target, collectionName){
+        await api("/copy", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ paths, target, collection_name: collectionName || null })
+        });
+      }
+
+      async function copySelected(target, collectionName){
+        if (state.selected.size === 0) return;
+        const paths = [...state.selected];
+        await copy(paths, target, collectionName);
+      }
+
+      // ---------- Bulk toolbar actions ----------
+      approveBtn.addEventListener("click", ()=> moveSelected("approved"));
+      trashBtn.addEventListener("click", ()=> moveSelected("trash"));
+
+      // Bulk → collection (with auto-jump)
+      toCollectionBtn.addEventListener("click", async ()=>{
+        if (state.selected.size === 0) return;
+        let name = (state.scope === "collection" && state.collection) ? state.collection : prompt("Send to which collection?");
+        if (!name) return;
+        name = await ensureCollection(name);
+        await moveSelected("collection", name);
+        await jumpToCollection(name);
+      });
+
+      // Start a fork (COPY to new collection, add meta, jump)
+      startForkBtn.addEventListener("click", async ()=>{
+        const count = state.selected.size;
+        if (count === 0) { alert("Select at least one image to fork."); return; }
+        let name = prompt("Name your fork (creates a new collection):");
+        if (!name) return;
+        const sanitized = await ensureCollection(name);
+        const paths = [...state.selected];
+        await copy(paths, "collection", sanitized);                 // keep originals
+        const parent = (state.scope === "collection" ? state.collection : null);
+        try { await stampForkMeta(sanitized, parent, count); } catch {}
+        await jumpToCollection(sanitized);
+        setOpsMsg(`Fork <b>${sanitized}</b> created with ${count} image(s). <span class="ml-2 text-emerald-300">First 20 gens 50% off.</span>`);
+      });
+
+      // Restore (MOVE) back to Active and show it
+      toActiveBtn.addEventListener("click", async ()=>{
+        if (state.selected.size === 0) return;
+        await moveSelected("active");
+        await jumpToActive();
+      });
+
+      // Duplicate (COPY) to Active and show it
+      dupToActiveBtn.addEventListener("click", async ()=>{
+        if (state.selected.size === 0) return;
+        await copySelected("active");
+        await jumpToActive();
+      });
+
+      // ---------- Export & Purge ----------
+      exportApprovedBtn.addEventListener("click", async ()=>{
+        const { ok, data } = await api("/export", {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ scope:'approved', remove_after: clearAfterExport.checked })
+        });
+        if (!ok) { setOpsMsg(`<span class="text-red-300">Export failed: ${data.detail || 'error'}</span>`); return; }
+        setOpsMsg(`Exported <b>${data.count}</b> images → <a class="underline" href="${data.url}" target="_blank" rel="noopener">download ZIP</a>`);
+        if (clearAfterExport.checked && state.scope === 'approved') fetchAndRender();
+      });
+
+      exportCollectionBtn.addEventListener("click", async ()=>{
+        if (state.scope !== 'collection' || !state.collection) { alert('Switch to a Collection scope first.'); return; }
+        const { ok, data } = await api("/export", {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ scope:'collection', collection_name: state.collection, remove_after: clearAfterExport.checked })
+        });
+        if (!ok) { setOpsMsg(`<span class="text-red-300">Export failed: ${data.detail || 'error'}</span>`); return; }
+        setOpsMsg(`Exported <b>${data.count}</b> images → <a class="underline" href="${data.url}" target="_blank" rel="noopener">download ZIP</a>`);
+        if (clearAfterExport.checked && state.scope === 'collection') fetchAndRender();
+      });
+
+      emptyTrashBtn.addEventListener("click", async ()=>{
+        let days = prompt("Empty Trash: delete files older than N days (blank = delete ALL).");
+        let older = null;
+        if (days !== null && days.trim() !== "") {
+          older = parseInt(days, 10);
+          if (isNaN(older) || older < 0) { alert("Enter a non-negative number of days, or leave blank for ALL."); return; }
+        }
+        const { ok, data } = await api("/purge", {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ scope:'trash', older_than_days: older })
+        });
+        if (!ok) { setOpsMsg(`<span class="text-red-300">Purge failed: ${data.detail || 'error'}</span>`); return; }
+        setOpsMsg(`Trash emptied: deleted <b>${data.deleted}</b> file(s).`);
+        if (state.scope === 'trash') fetchAndRender();
+      });
+
+      // ---------- Lightbox ----------
+      function openLightbox(src, path, metaText){
+        state.lightboxPath = path;
+        lbImg.src = src;
+        lbMeta.textContent = path + " — " + metaText;
+        document.getElementById("lightbox").classList.add("show");
+      }
+      function closeLightbox(){
+        document.getElementById("lightbox").classList.remove("show");
+        lbImg.src = ""; state.lightboxPath = null;
+      }
+      document.getElementById("closeLb").addEventListener("click", closeLightbox);
+      document.getElementById("lightbox").addEventListener("click", (e)=>{ if (e.target === document.getElementById("lightbox")) closeLightbox(); });
+      window.addEventListener("keydown", (e)=>{ if (e.key === "Escape") closeLightbox(); });
+
+      lbApprove.addEventListener("click", async ()=>{
+        if (!state.lightboxPath) return;
+        optimisticRemove([state.lightboxPath]); await move([state.lightboxPath], "approved"); closeLightbox();
+      });
+      lbTrash.addEventListener("click", async ()=>{
+        if (!state.lightboxPath) return;
+        optimisticRemove([state.lightboxPath]); await move([state.lightboxPath], "trash"); closeLightbox();
+      });
+      lbToCollection.addEventListener("click", async ()=>{
+        if (!state.lightboxPath) return;
+        let name = (state.scope === "collection" && state.collection) ? state.collection : prompt("Collection name:");
+        if (!name) return;
+        name = await ensureCollection(name);
+        optimisticRemove([state.lightboxPath]); await move([state.lightboxPath], "collection", name); closeLightbox();
+        await jumpToCollection(name);
+      });
+
+      // ---------- Boot ----------
+      exportCollectionBtn.disabled = true; // until scope=collection
+      fetchAndRender();
+    </script>
+  </body>
+</html>
